@@ -1,0 +1,100 @@
+version: '3.8'
+
+services:
+  # 1. Modern Web File Manager
+  filebrowser:
+    image: filebrowser/filebrowser:v2-s6
+    container_name: nas-filebrowser
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+    ports:
+      - "${PORT_FILEBROWSER:-8080}:80"
+    volumes:
+      - ${STORAGE_ROOT:-./data}:/srv
+      - ./config/filebrowser/database.db:/database/filebrowser.db
+      - ./config/filebrowser/settings.json:/config/settings.json
+    networks:
+      - nas_network
+
+  # 2. High-Performance Samba (SMB/CIFS) Server
+  samba:
+    image: dperson/samba:latest
+    container_name: nas-samba
+    restart: unless-stopped
+    environment:
+      - TZ=${TIMEZONE:-Asia/Jakarta}
+      - USERID=${PUID:-1000}
+      - GROUPID=${PGID:-1000}
+    ports:
+      - "137:137/udp"
+      - "138:138/udp"
+      - "139:139/tcp"
+      - "445:445/tcp"
+    volumes:
+      - ${STORAGE_ROOT:-./data}:/storage
+      - ./config/samba/smb.conf:/etc/samba/smb.conf
+    command: '-u "${SAMBA_USER:-nasuser};${SAMBA_PASSWORD:-naspass123}" -s "Storage;/storage;yes;no;no;${SAMBA_USER:-nasuser}" -s "Public;/storage/public;yes;yes;yes"'
+    networks:
+      - nas_network
+
+  # 3. Continuous P2P File Synchronization
+  syncthing:
+    image: syncthing/syncthing:latest
+    container_name: nas-syncthing
+    hostname: nas-syncthing-node
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+    ports:
+      - "${PORT_SYNCTHING_WEB:-8384}:8384"
+      - "22000:22000/tcp"
+      - "22000:22000/udp"
+      - "21027:21027/udp"
+    volumes:
+      - ./config/syncthing:/var/syncthing/config
+      - ${STORAGE_ROOT:-./data}:/var/syncthing/data
+    networks:
+      - nas_network
+
+  # 4. HDD / SSD S.M.A.R.T. Health Monitor
+  scrutiny:
+    image: ghcr.io/analogj/scrutiny:master-omnibus
+    container_name: nas-scrutiny
+    restart: unless-stopped
+    ports:
+      - "${PORT_SCRUTINY:-8088}:8080"
+    volumes:
+      - /run/udev:/run/udev:ro
+      - ./config/scrutiny:/opt/scrutiny/config
+      - ./config/scrutiny/influxdb:/opt/scrutiny/influxdb
+    privileged: true
+    devices:
+      - "/dev/sda:/dev/sda"
+      - "/dev/sdb:/dev/sdb"
+    networks:
+      - nas_network
+
+  # 5. Encrypted Automated Backup Engine
+  duplicati:
+    image: lscr.io/linuxserver/duplicati:latest
+    container_name: nas-duplicati
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TIMEZONE:-Asia/Jakarta}
+    ports:
+      - "${PORT_DUPLICATI:-8200}:8200"
+    volumes:
+      - ./config/duplicati:/config
+      - ${STORAGE_ROOT:-./data}:/source
+      - ${BACKUP_DESTINATION:-./backups}:/backups
+    networks:
+      - nas_network
+
+networks:
+  nas_network:
+    driver: bridge
