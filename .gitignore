@@ -1,0 +1,11 @@
+.env
+data/
+backups/
+config/filebrowser/database.db
+config/syncthing/*
+!config/syncthing/.gitkeep
+config/scrutiny/*
+!config/scrutiny/.gitkeep
+config/duplicati/*
+!config/duplicati/.gitkeep
+*.log
